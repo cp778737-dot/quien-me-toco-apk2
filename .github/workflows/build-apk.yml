@@ -27,6 +27,49 @@ jobs:
           # pantalla horizontal y completa
           sed -i 's/<activity/<activity android:screenOrientation="sensorLandscape"/' android/app/src/main/AndroidManifest.xml
           sed -i 's#<style name="AppTheme.NoActionBar" parent="Theme.AppCompat.DayNight.NoActionBar">#&\n        <item name="android:windowFullscreen">true</item>#' android/app/src/main/res/values/styles.xml
+      - name: Icono de la app
+        run: |
+          cat > icono.py <<'PYEOF'
+          # Genera el icono de la app a partir de un PNG (se ejecuta dentro de GitHub)
+          import sys, os
+          from PIL import Image, ImageDraw, ImageChops
+          src, res = sys.argv[1], sys.argv[2]
+          im = Image.open(src).convert('RGBA')
+          bg = Image.new('RGBA', im.size, (255,255,255,255)); bg.alpha_composite(im); im = bg.convert('RGB')
+          # recorta el dibujo (todo lo que no es blanco) con un poco de aire
+          diff = ImageChops.difference(im, Image.new('RGB', im.size, (255,255,255))).convert('L').point(lambda p: 255 if p>18 else 0)
+          box = diff.getbbox() or (0,0,im.width,im.height)
+          px = int(max(box[2]-box[0], box[3]-box[1]) * 0.04)
+          box = (max(0,box[0]-px), max(0,box[1]-px), min(im.width,box[2]+px), min(im.height,box[3]+px))
+          art = im.crop(box)
+          def square(size, fill):             # dibujo centrado en un cuadrado blanco; fill = que parte del lado ocupa
+              s = int(size*fill); k = min(s/art.width, s/art.height)
+              a = art.resize((max(1,int(art.width*k)), max(1,int(art.height*k))), Image.LANCZOS)
+              c = Image.new('RGB', (size,size), (255,255,255)); c.paste(a, ((size-a.width)//2, (size-a.height)//2)); return c
+          def circle(img):
+              m = Image.new('L', img.size, 0); ImageDraw.Draw(m).ellipse((0,0,img.size[0]-1,img.size[1]-1), fill=255)
+              o = Image.new('RGBA', img.size, (0,0,0,0)); o.paste(img, (0,0), m); return o
+          leg = {'mdpi':48,'hdpi':72,'xhdpi':96,'xxhdpi':144,'xxxhdpi':192}
+          fg  = {'mdpi':108,'hdpi':162,'xhdpi':216,'xxhdpi':324,'xxxhdpi':432}
+          for d in leg:
+              folder = os.path.join(res, 'mipmap-'+d); os.makedirs(folder, exist_ok=True)
+              square(leg[d], 0.92).save(os.path.join(folder,'ic_launcher.png'))
+              circle(square(leg[d], 0.80)).save(os.path.join(folder,'ic_launcher_round.png'))
+              square(fg[d], 0.62).save(os.path.join(folder,'icono_fg.png'))     # zona segura del icono adaptable
+          os.makedirs(os.path.join(res,'drawable'), exist_ok=True)
+          open(os.path.join(res,'drawable','icono_bg.xml'),'w').write('<?xml version="1.0" encoding="utf-8"?>\n<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle"><solid android:color="#FFFFFF"/></shape>\n')
+          os.makedirs(os.path.join(res,'mipmap-anydpi-v26'), exist_ok=True)
+          x = '<?xml version="1.0" encoding="utf-8"?>\n<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">\n  <background android:drawable="@drawable/icono_bg"/>\n  <foreground android:drawable="@mipmap/icono_fg"/>\n</adaptive-icon>\n'
+          for n in ('ic_launcher.xml','ic_launcher_round.xml'): open(os.path.join(res,'mipmap-anydpi-v26',n),'w').write(x)
+          print('icono listo:', src, 'recorte', box)
+          PYEOF
+          ICON=$(ls *.png 2>/dev/null | head -1)
+          if [ -n "$ICON" ]; then
+            pip install pillow
+            python3 icono.py "$ICON" android/app/src/main/res
+          else
+            echo "No hay ningun PNG en el repositorio, queda el icono por defecto"
+          fi
       - name: Armar el APK
         run: |
           cd android
